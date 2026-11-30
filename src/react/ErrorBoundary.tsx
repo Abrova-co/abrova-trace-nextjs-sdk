@@ -68,7 +68,7 @@ export class AbrovaTraceErrorBoundary extends Component<ErrorBoundaryProps, Erro
     // Capture error in AbrovaTrace
     const sdk = AbrovaTrace.getInstance();
     if (sdk) {
-      sdk.captureException(error, 'React Error Boundary', {
+      sdk.captureException(error, undefined, {
         componentStack: errorInfo.componentStack,
         errorBoundary: true,
       });

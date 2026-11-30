@@ -146,13 +146,13 @@ export class AbrovaTrace {
     if (isServer() && this.config.enableServerSide) {
       // Node.js uncaught exception handler
       process.on('uncaughtException', (error) => {
-        this.captureException(error, 'Uncaught Exception');
+        this.captureException(error, undefined, { error_type: 'uncaught_exception' });
       });
 
       // Node.js unhandled promise rejection
       process.on('unhandledRejection', (reason) => {
         const error = reason instanceof Error ? reason : new Error(String(reason));
-        this.captureException(error, 'Unhandled Promise Rejection');
+        this.captureException(error, undefined, { error_type: 'unhandled_rejection' });
       });
     }
   }

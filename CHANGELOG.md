@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1 - 2026-11-30
+
+- An error caught by `ErrorBoundary`, and uncaught errors on the server, have their own message as the title (it was "React Error Boundary", "Uncaught Exception").
+
 ## 0.2.0 - 2026-11-14
 
 - Release health: in the browser, the SDK now reports sessions so the console shows crash-free sessions and crash-free users per release. One session per browser tab; a session counts as crashed when the `ErrorBoundary` catches a render error or an uncaught error comes from your own code. Sends a random install id kept in `localStorage`, never a device id. Sessions are free. Turn it off with `enableReleaseHealth: false`.
