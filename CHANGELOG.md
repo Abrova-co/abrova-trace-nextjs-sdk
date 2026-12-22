@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0 - 2026-12-22
+
+- Every error report says what it is, so the Console can sort issues into Crashes, Freezes, Errors and Warnings: an
+  uncaught error on the server, a render error caught by `ErrorBoundary` and a tab that crashed are crashes; a tab that
+  stopped answering is a freeze; uncaught errors and unhandled promise rejections in the browser (the page keeps
+  working) and `captureException()` are errors.
+- `captureException()` with the `'warning'` level is filed under Warnings:
+  `captureException(error, 'Payment retried', undefined, 'warning')`. The default level is still `'error'`.
+- To choose the type yourself, set `kind` on the report in `beforeSend`.
+
 ## 0.2.1 - 2026-11-30
 
 - An error caught by `ErrorBoundary`, and uncaught errors on the server, have their own message as the title (it was "React Error Boundary", "Uncaught Exception").

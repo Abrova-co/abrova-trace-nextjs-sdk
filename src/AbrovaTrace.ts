@@ -10,6 +10,7 @@ import { CrashDetector } from './services/CrashDetector';
 import { ReleaseHealth } from './services/ReleaseHealth';
 import { RateLimiter } from './utils/rateLimiter';
 import { getPlatformString, isBrowser, isServer, getRequestHeaders, withSdkContext } from './utils/platform';
+import { issueKind } from './utils/issueKind';
 import { RouterIntegration } from './utils/routerIntegration';
 import { WebVitalsTracker } from './performance/WebVitalsTracker';
 import { PerformanceClient, createPerformanceFetch } from './performance/PerformanceClient';
@@ -483,11 +484,13 @@ export class AbrovaTrace {
   private async sendError(error: AbrovaTraceError, callback?: (success: boolean) => void): Promise<void> {
     try {
       const url = `${this.config.apiUrl}/api/errors`;
+      const body = withSdkContext(error);
+      body.kind = issueKind(body);
 
       const response = await fetch(url, {
         method: 'POST',
         headers: getRequestHeaders(this.config.apiKey),
-        body: JSON.stringify(withSdkContext(error)),
+        body: JSON.stringify(body),
         signal: AbortSignal.timeout(this.config.timeout * 1000),
       });
 

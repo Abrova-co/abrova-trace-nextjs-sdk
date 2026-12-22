@@ -26,6 +26,9 @@ export type { PerformanceSpan, WebVitalsData } from './performance';
 export { LogService } from './logging';
 export type { LogEntry, LogLevel, LogServiceConfig } from './logging';
 
+// Issue types
+export type { IssueKind } from './utils/issueKind';
+
 // Constants
 export { SDK_VERSION } from './utils/platform';
 export const SDK_NAME = '@abrova-trace/nextjs-sdk';

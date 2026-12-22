@@ -87,6 +87,8 @@ const trace = AbrovaTrace.getInstance();
 
 // Capture an exception: (error, message?, extra?, level?)
 trace?.captureException(error, 'Checkout failed', { orderId: 'A-1' });
+// Handled, but worth knowing: level 'warning' files it under Warnings (default 'error')
+trace?.captureException(error, 'Payment retried', undefined, 'warning');
 // Capture a message: (message, level?, extra?) with level debug, info, warning or error
 trace?.captureMessage('Checkout completed', 'info', { orderId: 'A-1' });
 // Set the user, tags and extra data sent with every event

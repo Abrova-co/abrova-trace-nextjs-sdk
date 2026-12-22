@@ -130,6 +130,11 @@ export interface AbrovaTraceError {
   url?: string;
   /** Browser UA (browser) or SDK UA (server); filled in when sending. */
   user_agent?: string;
+  /**
+   * The issue type in the Console: crash, freeze, error or warning. Filled in when sending, from the report
+   * (a `warning` level gives `warning`); set it in `beforeSend` to choose it yourself.
+   */
+  kind?: 'crash' | 'freeze' | 'error' | 'warning';
 }
 
 /**
