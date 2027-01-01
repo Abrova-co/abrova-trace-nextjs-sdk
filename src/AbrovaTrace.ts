@@ -9,13 +9,27 @@ import { BreadcrumbService } from './services/BreadcrumbService';
 import { CrashDetector } from './services/CrashDetector';
 import { ReleaseHealth } from './services/ReleaseHealth';
 import { RateLimiter } from './utils/rateLimiter';
-import { getPlatformString, isBrowser, isServer, getRequestHeaders, withSdkContext } from './utils/platform';
+import {
+  getPlatformString,
+  isBrowser,
+  isServer,
+  getRequestHeaders,
+  withSdkContext,
+  getClientInfo,
+  getReportUserAgent,
+  SDK_VERSION,
+} from './utils/platform';
 import { issueKind } from './utils/issueKind';
 import { RouterIntegration } from './utils/routerIntegration';
 import { WebVitalsTracker } from './performance/WebVitalsTracker';
 import { PerformanceClient, createPerformanceFetch } from './performance/PerformanceClient';
 import type { PerformanceSpan } from './performance/PerformanceSpan';
 import { ABROVATRACE_API_URL } from './constants';
+import { sanitizeUrl } from './network/redaction';
+import { AbrovaTraceNetwork } from './network/AbrovaTraceNetwork';
+import { installNetworkBreadcrumbs, uninstallNetworkBreadcrumbs } from './network/NetworkBreadcrumbs';
+import { RemoteCapture } from './services/RemoteCapture';
+import { showFeedbackDialog, type FeedbackDialogOptions, type FeedbackInput } from './feedback/FeedbackDialog';
 
 const INSTANCE_KEY = Symbol.for('abrova.trace.nextjs.instance');
 
@@ -44,6 +58,8 @@ export class AbrovaTrace {
   private logService: import('./logging').LogService | null = null;
   private logServiceInitPromise: Promise<void> | null = null;
   private releaseHealth: ReleaseHealth | null = null;
+  private remoteCapture: RemoteCapture | null = null;
+  private _lastEventId: string | null = null;
 
   private constructor(config: AbrovaTraceConfig) {
     this.config = this.normalizeConfig(config);
@@ -55,11 +71,15 @@ export class AbrovaTrace {
    * Generate a random session ID (16 hex bytes, matching Flutter SDK)
    */
   private generateSessionId(): string {
-    const bytes = new Uint8Array(16);
+    return AbrovaTrace.randomHex(16);
+  }
+
+  private static randomHex(size: number): string {
+    const bytes = new Uint8Array(size);
     if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
       crypto.getRandomValues(bytes);
     } else {
-      for (let i = 0; i < 16; i++) {
+      for (let i = 0; i < size; i++) {
         bytes[i] = Math.floor(Math.random() * 256);
       }
     }
@@ -96,7 +116,8 @@ export class AbrovaTrace {
 
     if (this.config.debug) {
       console.log('[AbrovaTrace] Initializing SDK...', {
-        apiKey: this.config.apiKey.substring(0, 15) + '...',
+        // Only the key type (e.g. ab_live_…): debug output can end up in shared screenshots or logs.
+        apiKey: /^[a-z]+_[a-z]+_/.test(this.config.apiKey) ? this.config.apiKey.replace(/^([a-z]+_[a-z]+_).*$/s, '$1…') : `${this.config.apiKey.slice(0, 3)}…`,
         environment: this.config.environment,
         platform: getPlatformString(),
       });
@@ -117,6 +138,20 @@ export class AbrovaTrace {
 
     // Release health: sessions and crash-free sessions per release (browser only)
     this.setupReleaseHealth();
+
+    // Requests to Trace itself are never tracked.
+    AbrovaTraceNetwork.setTraceServerUrl(this.config.apiUrl);
+
+    // Network breadcrumbs (browser only)
+    if (isBrowser() && this.config.enabled && this.config.enableClientSide && this.config.networkBreadcrumbs) {
+      installNetworkBreadcrumbs({
+        failedRequestDetails: this.config.failedRequestDetails,
+        maxBodyLength: this.config.maxBodyLength,
+      });
+    }
+
+    // Detailed capture from the Console (browser only: on a server one SDK serves many users)
+    this.startRemoteCapture();
 
     this.isInitialized = true;
 
@@ -411,11 +446,15 @@ export class AbrovaTrace {
     let url: string | undefined;
     let cleanExtra = extra ? { ...extra } : undefined;
     if (cleanExtra?.url) {
-      url = cleanExtra.url;
+      url = typeof cleanExtra.url === 'string' ? sanitizeUrl(cleanExtra.url) : cleanExtra.url;
       delete cleanExtra.url;
     }
 
+    const eventId = AbrovaTrace.randomHex(16);
+    this._lastEventId = eventId;
+
     const errorData: AbrovaTraceError = {
+      event_id: eventId,
       message,
       stack_trace: stackTrace,
       platform: getPlatformString(),
@@ -425,7 +464,7 @@ export class AbrovaTrace {
       user_id: this.userId,
       session_id: this.getSessionId(),
       extra: cleanExtra,
-      tags: this.tags,
+      tags: { ...this.tags },
       level,
       url,
     };
@@ -550,7 +589,11 @@ export class AbrovaTrace {
       console.log('[AbrovaTrace] Reporting crash from previous session:', crashReport);
     }
 
+    const eventId = AbrovaTrace.randomHex(16);
+    this._lastEventId = eventId;
+
     const errorData: AbrovaTraceError = {
+      event_id: eventId,
       message: crashReport.message,
       platform: getPlatformString(),
       environment: this.config.environment,
@@ -569,8 +612,130 @@ export class AbrovaTrace {
   /**
    * Set user ID
    */
-  setUserId(userId: string): void {
-    this.userId = userId;
+  setUserId(userId: string | null | undefined): void {
+    const id = typeof userId === 'string' && userId.trim() ? userId : undefined;
+    this.userId = id;
+    void this.remoteCapture?.setUser(id ?? null);
+  }
+
+  /**
+   * Clear the user ID (e.g. on sign-out). Detailed capture for the previous user stops.
+   */
+  clearUserId(): void {
+    this.setUserId(undefined);
+  }
+
+  // ==================== DETAILED CAPTURE ====================
+
+  /**
+   * True while the Console has switched on detailed capture for the current user (browser only).
+   */
+  get detailedCaptureActive(): boolean {
+    return this.remoteCapture?.active ?? false;
+  }
+
+  private startRemoteCapture(): void {
+    this.remoteCapture?.dispose();
+    this.remoteCapture = null;
+    if (!isBrowser() || !this.config.enabled || !this.config.remoteCapture) return;
+    this.remoteCapture = new RemoteCapture({
+      apiUrl: this.config.apiUrl,
+      headers: () => getRequestHeaders(this.config.apiKey),
+      onChange: (on, until) => this.onDetailedCapture(on, until),
+      timeoutMs: Math.max(this.config.timeout, 15) * 1000,
+    });
+    if (this.userId) void this.remoteCapture.setUser(this.userId);
+  }
+
+  private onDetailedCapture(on: boolean, until: Date | null): void {
+    AbrovaTraceNetwork.detailedCapture = on;
+    BreadcrumbService.setMaxBreadcrumbs(on ? Math.max(this.config.maxBreadcrumbs, 100) : this.config.maxBreadcrumbs);
+    if (on) {
+      this.tags.detailed_capture = 'true';
+      BreadcrumbService.addInfo('Detailed capture on', { until: until ? until.toISOString() : null });
+    } else {
+      delete this.tags.detailed_capture;
+      BreadcrumbService.addInfo('Detailed capture off');
+    }
+  }
+
+  // ==================== BUG REPORTS ====================
+
+  /**
+   * The event id of the last error this page reported (or tried to), or null. A bug report sent
+   * with {@link sendFeedback} is linked to it.
+   */
+  get lastEventId(): string | null {
+    return this._lastEventId;
+  }
+
+  /**
+   * Send a bug report (user feedback) with the breadcrumbs, user and release of this moment.
+   * `screenshot` is a PNG or JPEG the app made itself (at most 3 MB); none is taken automatically.
+   * `eventId` links the report to an error; by default the last error of this page.
+   * Resolves with true when Trace stored the report.
+   */
+  async sendFeedback(input: FeedbackInput): Promise<boolean> {
+    if (!this.config.enabled || !input || typeof input.message !== 'string') return false;
+    const message = input.message.trim();
+    if (!message) return false;
+    try {
+      const context: Record<string, any> = {
+        ...this.extras,
+        client: getClientInfo(),
+        user_agent: getReportUserAgent(),
+        sdk_version: SDK_VERSION,
+      };
+      if (isBrowser()) {
+        context.url = sanitizeUrl(window.location.href);
+        if (typeof document !== 'undefined' && document.documentElement?.lang) {
+          context.language = document.documentElement.lang;
+        }
+        if (window.screen) context.screen = `${window.screen.width}x${window.screen.height}`;
+      }
+      const name = typeof input.name === 'string' ? input.name.trim() : '';
+      const email = typeof input.email === 'string' ? input.email.trim() : '';
+      const payload: Record<string, any> = {
+        message,
+        ...(name ? { name } : {}),
+        ...(email ? { email } : {}),
+        user_id: this.userId ?? null,
+        platform: getPlatformString(),
+        environment: this.config.environment,
+        release: this.config.release || null,
+        event_id: input.eventId ?? this._lastEventId,
+        breadcrumbs: BreadcrumbService.toJSON(),
+        context,
+        tags: { ...this.tags, ...(input.tags || {}) },
+      };
+      if (input.screenshot) payload.screenshot = { data: await toBase64(input.screenshot) };
+
+      const response = await fetch(`${this.config.apiUrl}/api/feedback`, {
+        method: 'POST',
+        headers: getRequestHeaders(this.config.apiKey),
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(Math.max(this.config.timeout, 30) * 1000),
+      });
+      const ok = response.status === 201;
+      if (ok) {
+        BreadcrumbService.addUser('Sent a bug report');
+      } else if (this.config.debug) {
+        console.warn('[AbrovaTrace] Bug report not stored:', response.status);
+      }
+      return ok;
+    } catch (err) {
+      if (this.config.debug) console.warn('[AbrovaTrace] Bug report not sent:', err);
+      return false;
+    }
+  }
+
+  /**
+   * Show a ready-made bug report form (browser only). Persian with a right-to-left layout when the
+   * page's language is Persian, English otherwise. Resolves with true when the report was stored.
+   */
+  showFeedbackDialog(options: FeedbackDialogOptions = {}): Promise<boolean> {
+    if (!isBrowser()) return Promise.resolve(false);
+    return showFeedbackDialog((input) => this.sendFeedback(input), options);
   }
 
   /**
@@ -922,6 +1087,10 @@ export class AbrovaTrace {
 
     this.releaseHealth?.stop();
 
+    this.remoteCapture?.dispose();
+    this.remoteCapture = null;
+    if (isBrowser()) uninstallNetworkBreadcrumbs();
+
     // Flush logs before closing
     this.logService?.dispose();
 
@@ -956,6 +1125,10 @@ export class AbrovaTrace {
       ignoreErrors: config.ignoreErrors || [],
       ignoreUrls: config.ignoreUrls || [],
       apiUrl: config.apiUrl || ABROVATRACE_API_URL,
+      networkBreadcrumbs: config.networkBreadcrumbs ?? true,
+      failedRequestDetails: config.failedRequestDetails ?? false,
+      maxBodyLength: config.maxBodyLength && config.maxBodyLength > 0 ? Math.floor(config.maxBodyLength) : 2048,
+      remoteCapture: config.remoteCapture ?? true,
     };
   }
 }
@@ -963,3 +1136,16 @@ export class AbrovaTrace {
 // Export convenience methods
 export const init = AbrovaTrace.init.bind(AbrovaTrace);
 export const getInstance = AbrovaTrace.getInstance.bind(AbrovaTrace);
+
+/** Base64 of an image given as a Blob or bytes. */
+async function toBase64(data: Blob | Uint8Array): Promise<string> {
+  const bytes =
+    typeof Blob !== 'undefined' && data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : (data as Uint8Array);
+  if (typeof Buffer !== 'undefined') return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, Array.from(bytes.subarray(i, i + chunk)));
+  }
+  return btoa(binary);
+}

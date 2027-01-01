@@ -1,3 +1,5 @@
+import { sanitizeUrl, redactText } from '../network/redaction';
+
 /**
  * Performance Span model for tracking HTTP requests, custom operations, and web vitals
  */
@@ -62,7 +64,7 @@ export function createHttpSpan(options: {
     operation: `${options.method} ${urlObj.pathname}`,
     operationType: 'http',
     httpMethod: options.method,
-    httpUrl: options.url,
+    httpUrl: sanitizeUrl(options.url),
     httpStatusCode: options.statusCode,
     httpHost: urlObj.host,
     durationMs: options.durationMs,
@@ -72,7 +74,7 @@ export function createHttpSpan(options: {
     environment: options.environment,
     releaseVersion: options.releaseVersion,
     status: options.error || (options.statusCode && options.statusCode >= 400) ? 'error' : 'ok',
-    errorMessage: options.error?.message,
+    errorMessage: options.error?.message === undefined ? undefined : redactText(options.error.message),
   };
 }
 
@@ -130,7 +132,7 @@ export const PerformanceSpanFactory = {
       operation: `${options.method} ${pathname}`,
       operationType: 'http',
       httpMethod: options.method,
-      httpUrl: options.url,
+      httpUrl: sanitizeUrl(options.url),
       httpStatusCode: options.statusCode,
       httpHost: host,
       durationMs: options.durationMs,
@@ -142,7 +144,7 @@ export const PerformanceSpanFactory = {
       environment: options.environment,
       releaseVersion: options.releaseVersion,
       status,
-      errorMessage: options.errorMessage,
+      errorMessage: options.errorMessage === undefined ? undefined : redactText(options.errorMessage),
       tags: options.tags,
     };
   },
@@ -182,7 +184,7 @@ export const PerformanceSpanFactory = {
       environment: options.environment,
       releaseVersion: options.releaseVersion,
       status: options.errorMessage ? 'error' : 'ok',
-      errorMessage: options.errorMessage,
+      errorMessage: options.errorMessage === undefined ? undefined : redactText(options.errorMessage),
       tags: mergedTags,
     };
   },
@@ -213,7 +215,7 @@ export const PerformanceSpanFactory = {
       environment: options.environment,
       releaseVersion: options.releaseVersion,
       status: options.status || (options.errorMessage ? 'error' : 'ok'),
-      errorMessage: options.errorMessage,
+      errorMessage: options.errorMessage === undefined ? undefined : redactText(options.errorMessage),
       tags: options.tags,
     };
   },

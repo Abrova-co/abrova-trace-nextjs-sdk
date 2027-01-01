@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.4.0 - unreleased
+
+- Secrets are also hidden inside text: the values of secret query parameters in a URL that appears in a request or response body, in a header value (for example `Location`) or in the error message of a failed request; a `Bearer …` token written out in text; and fields or headers named `jwt` or `bearer`. This also covers the error text of request timings.
+- Security: performance spans sent full request URLs, with secret query values such as `access_token` or `apiKey`.
+  Every URL the SDK stores (spans, breadcrumbs, navigation breadcrumbs, error reports, crash reports, Web Vitals) now
+  has those values replaced with `[REDACTED]` and no fragment. Update to stop sending them.
+- With `debug: true` the start-up line showed the first 15 characters of the API key in the browser console; it now
+  shows only the key type (`ab_live_…`).
+- Network breadcrumbs: in the browser, every `fetch()` and `XMLHttpRequest` request adds a breadcrumb, and 4xx/5xx
+  answers and failed requests add an error breadcrumb. Turn it off with `networkBreadcrumbs: false`.
+- `failedRequestDetails: true` adds the headers and bodies of failed requests to their breadcrumb, with secrets hidden
+  (Authorization, Cookie and API-key headers; password, token, PIN, OTP, CVV and card fields; card numbers and IBANs).
+  Bodies are cut at `maxBodyLength` (2048). Your code still gets the whole response.
+- Bug reports: `sendFeedback({ message, name, email, screenshot, tags, eventId })`, a ready-made form with
+  `showFeedbackDialog()` (English, or Persian right-to-left when the page is Persian) and `<FeedbackButton>` for React.
+  `lastEventId` is the last error of the page; error reports now carry an `event_id`.
+- Detailed capture: the Console can switch on more detail for one user for a while. Browser only; turn it off with
+  `remoteCapture: false`. `detailedCaptureActive` says whether it is on. New `clearUserId()`.
+
 ## 0.3.0 - 2026-12-22
 
 - Every error report says what it is, so the Console can sort issues into Crashes, Freezes, Errors and Warnings: an

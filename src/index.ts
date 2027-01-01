@@ -22,6 +22,21 @@ export {
 } from './performance';
 export type { PerformanceSpan, WebVitalsData } from './performance';
 
+// Network breadcrumbs and cleaning of URLs and request data
+export {
+  AbrovaTraceNetwork,
+  sanitizeUrl,
+  redactHeaders,
+  redactBody,
+  SENSITIVE_PARAMS,
+  SENSITIVE_FIELD_NAMES,
+} from './network/AbrovaTraceNetwork';
+export type { RequestDetails } from './network/AbrovaTraceNetwork';
+
+// Bug reports
+export { showFeedbackDialog, FEEDBACK_TEXTS } from './feedback/FeedbackDialog';
+export type { FeedbackInput, FeedbackDialogOptions, FeedbackTexts } from './feedback/FeedbackDialog';
+
 // Logging
 export { LogService } from './logging';
 export type { LogEntry, LogLevel, LogServiceConfig } from './logging';

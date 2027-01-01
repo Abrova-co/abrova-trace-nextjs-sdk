@@ -1,4 +1,5 @@
 import type { Breadcrumb, BreadcrumbType } from '../models';
+import { sanitizeUrl } from '../network/redaction';
 
 /**
  * In-memory breadcrumb tracking service
@@ -41,6 +42,9 @@ export class BreadcrumbService {
    * Add navigation breadcrumb
    */
   static addNavigation(from: string, to: string, data?: Record<string, any>): void {
+    // Paths may carry secrets in their query (a login link's token): hidden like any URL.
+    from = sanitizeUrl(from);
+    to = sanitizeUrl(to);
     this.add(
       `Navigation: ${from} → ${to}`,
       'navigation' as BreadcrumbType,
@@ -65,6 +69,7 @@ export class BreadcrumbService {
     statusCode?: number,
     data?: Record<string, any>
   ): void {
+    url = sanitizeUrl(url);
     this.add(
       `${method} ${url}${statusCode ? ` → ${statusCode}` : ''}`,
       'http' as BreadcrumbType,

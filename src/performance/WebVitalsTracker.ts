@@ -2,6 +2,7 @@ import { onCLS, onFCP, onFID, onINP, onLCP, onTTFB, type Metric } from 'web-vita
 import type { WebVitalsData } from './PerformanceSpan';
 import { isBrowser, getClientInfo } from '../utils/platform';
 import { ABROVATRACE_API_URL } from '../constants';
+import { sanitizeUrl } from '../network/redaction';
 
 interface WebVitalsConfig {
   apiKey: string;
@@ -172,7 +173,7 @@ export class WebVitalsTracker {
     if (!hasVitals) return;
 
     const vitalsData: WebVitalsData = {
-      pageUrl: window.location.href,
+      pageUrl: sanitizeUrl(window.location.href),
       pageRoute: window.location.pathname,
       ...this.pendingVitals,
       deviceType: this.getDeviceType(),

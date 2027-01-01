@@ -133,6 +133,58 @@ In the browser, the SDK reports sessions so the console shows crash-free session
 
 To turn it off, pass `enableReleaseHealth: false` to `init()`.
 
+### Network breadcrumbs
+
+In the browser, every `fetch()` and `XMLHttpRequest` request adds a breadcrumb, and a 4xx/5xx answer or a request that
+got no answer adds an error breadcrumb, so an error report shows the requests that came before it. Requests to Trace
+itself are not recorded. Turn it off with `networkBreadcrumbs: false`.
+
+To see what a failed request sent and got back, turn on `failedRequestDetails`. The error breadcrumb then holds
+`request` and `response`, each with `headers` and `body`:
+
+```ts
+AbrovaTrace.init({ apiKey: '...', failedRequestDetails: true, maxBodyLength: 2048 });
+```
+
+Secrets are hidden in the browser, before anything is sent:
+
+- query values whose name contains `token`, `key`, `secret`, `password`, `auth`, `session`, `credential` or `cookie`
+  become `[REDACTED]` in every URL the SDK stores (breadcrumbs, performance spans, error reports, Web Vitals);
+- headers such as `Authorization`, `Cookie`, `Set-Cookie` and `X-API-Key` are hidden (`Access-Control-*` headers are kept);
+- in JSON and form bodies, fields with those names, and the fields `pin`, `otp`, `cvv`, `cvv2`, `pan`, `card`,
+  `cardnumber`, `card_number`, `iban`, `sheba`, `code_melli`, `national_code` and `nationalcode`, are hidden;
+- card numbers and IR IBANs are hidden anywhere in a body;
+- binary bodies are stored as `[binary, N bytes]`, and bodies longer than `maxBodyLength` are cut with `…`.
+
+The answer is read from a copy, up to a size limit; your code still gets the whole response, and event streams are
+never read.
+
+### Bug reports
+
+Let users tell you what went wrong. The report holds their message, an optional e-mail, the breadcrumbs, the user,
+the release and the last error of the page, and shows up in the Console under Bug reports.
+
+```ts
+// A ready-made form (Persian and right-to-left when <html lang="fa">)
+await trace?.showFeedbackDialog();
+
+// Or your own form
+await trace?.sendFeedback({ message: 'The pay button does nothing', email: 'user@example.com' });
+```
+
+`sendFeedback` also takes `name`, `tags`, `eventId` (default: `trace.lastEventId`, the last error of the page) and
+`screenshot`, a PNG or JPEG `Blob` or `Uint8Array` of at most 3 MB that your app made. No screenshot is taken
+automatically. In React, `<FeedbackButton>` from `@abrova-trace/nextjs-sdk/react` opens the form.
+
+### Detailed capture
+
+From the Console you can switch on detailed capture for one user for a while, to see more when they report a
+problem. The browser SDK asks for the user set with `setUserId()` (again every 15 minutes, as the Console says,
+and not while the tab is hidden). While it is on, failed requests carry their details, at least 100 breadcrumbs are
+kept and reports get the tag `detailed_capture=true`. It ends on its own at the end time, and stops on
+`clearUserId()`. `trace.detailedCaptureActive` says whether it is on. Server code never asks. Turn it off with
+`remoteCapture: false`.
+
 ## Configuration
 
 Options for `AbrovaTrace.init()`:
@@ -156,6 +208,10 @@ Options for `AbrovaTrace.init()`:
 | `ignoreUrls` | `[]` | Strings or RegExps; errors with a matching stack trace are not reported |
 | `beforeSend` | none | Function called with each error before it is sent; return `null` or `false` to drop it |
 | `apiUrl` | `https://trace.abrova.ir` | Base URL of the Trace API |
+| `networkBreadcrumbs` | `true` | Breadcrumbs for `fetch()` and `XMLHttpRequest` requests in the browser |
+| `failedRequestDetails` | `false` | Add the cleaned headers and bodies of failed requests to their breadcrumb |
+| `maxBodyLength` | `2048` | Longest body kept with `failedRequestDetails`, in characters |
+| `remoteCapture` | `true` | Let the Console switch on detailed capture for a user |
 
 For readable stack traces, set `productionBrowserSourceMaps: true` in `next.config.js` and upload the generated `.map` files with `@abrova-trace/cli`.
 

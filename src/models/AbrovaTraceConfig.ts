@@ -109,12 +109,45 @@ export interface AbrovaTraceConfig {
    * @example 'https://my-server.com'
    */
   apiUrl?: string;
+
+  /**
+   * Browser: add a breadcrumb for every `fetch` and `XMLHttpRequest` request, and an error
+   * breadcrumb for 4xx/5xx answers and failed requests. URLs are stored without secret query
+   * values. Requests to Trace itself are not tracked.
+   * @default true
+   */
+  networkBreadcrumbs?: boolean;
+
+  /**
+   * Browser: attach the headers and bodies of failed requests (4xx/5xx or no answer) to their
+   * error breadcrumb. Secrets are hidden before anything is stored: Authorization, Cookie and
+   * API-key headers, password/token/card fields of JSON and form bodies, card numbers and IBANs.
+   * The answer is read from a copy; the app's response is never changed.
+   * @default false
+   */
+  failedRequestDetails?: boolean;
+
+  /**
+   * Longest request or response body kept with failedRequestDetails, in characters.
+   * @default 2048
+   */
+  maxBodyLength?: number;
+
+  /**
+   * Browser: let the Console switch on detailed capture for a user (set with setUserId) for a
+   * while. While it is on, failed requests carry their details, at least 100 breadcrumbs are kept,
+   * and reports get the tag `detailed_capture=true`.
+   * @default true
+   */
+  remoteCapture?: boolean;
 }
 
 /**
  * Error data structure sent to AbrovaTrace API
  */
 export interface AbrovaTraceError {
+  /** A random id of this event: a bug report sent after it is linked to it. */
+  event_id?: string;
   message: string;
   stack_trace?: string;
   platform: string;

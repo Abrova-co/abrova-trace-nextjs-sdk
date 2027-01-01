@@ -1,4 +1,5 @@
 import { isBrowser } from '../utils/platform';
+import { sanitizeUrl } from '../network/redaction';
 
 /**
  * Browser crash detection service
@@ -22,7 +23,7 @@ export class CrashDetector {
       const marker = {
         timestamp: new Date().toISOString(),
         startTime: Date.now(),
-        url: window.location.href,
+        url: sanitizeUrl(window.location.href),
         userAgent: navigator.userAgent,
       };
 
@@ -124,7 +125,7 @@ export class CrashDetector {
         detectedTime: new Date().toISOString(),
         timeSinceCrashMs: timeSinceCrash,
         timeSinceCrashSeconds: Math.floor(timeSinceCrash / 1000),
-        crashedUrl: data.url,
+        crashedUrl: typeof data.url === "string" ? sanitizeUrl(data.url) : data.url,
         userAgent: data.userAgent,
         wasUnresponsive,
         lastHeartbeat: lastHeartbeat?.toISOString(),
@@ -222,7 +223,7 @@ export class CrashDetector {
     const marker = {
       timestamp: new Date(Date.now() - 60000).toISOString(), // 1 minute ago
       startTime: Date.now() - 60000,
-      url: window.location.href,
+      url: sanitizeUrl(window.location.href),
       userAgent: navigator.userAgent,
     };
 
