@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 - unreleased
+## 0.4.0 - 2027-01-01
 
 - Secrets are also hidden inside text: the values of secret query parameters in a URL that appears in a request or response body, in a header value (for example `Location`) or in the error message of a failed request; a `Bearer …` token written out in text; and fields or headers named `jwt` or `bearer`. This also covers the error text of request timings.
 - Security: performance spans sent full request URLs, with secret query values such as `access_token` or `apiKey`.
