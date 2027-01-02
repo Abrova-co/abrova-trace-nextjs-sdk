@@ -24,7 +24,7 @@ import { RouterIntegration } from './utils/routerIntegration';
 import { WebVitalsTracker } from './performance/WebVitalsTracker';
 import { PerformanceClient, createPerformanceFetch } from './performance/PerformanceClient';
 import type { PerformanceSpan } from './performance/PerformanceSpan';
-import { ABROVATRACE_API_URL } from './constants';
+import { ABROVATRACE_API_URL, DEFAULT_EMULATOR_PORT, DEMO_KEY_WITHOUT_EMULATOR, emulatorBaseUrl, isDemoKey } from './constants';
 import { sanitizeUrl } from './network/redaction';
 import { AbrovaTraceNetwork } from './network/AbrovaTraceNetwork';
 import { installNetworkBreadcrumbs, uninstallNetworkBreadcrumbs } from './network/NetworkBreadcrumbs';
@@ -61,6 +61,12 @@ export class AbrovaTrace {
   private remoteCapture: RemoteCapture | null = null;
   private _lastEventId: string | null = null;
 
+  /** Base URL of the local Abrova Emulator, set by useEmulator() before init. */
+  private static emulatorUrl: string | null = null;
+
+  /** Default port of the Trace part of the Abrova Emulator. */
+  static readonly DEFAULT_EMULATOR_PORT = DEFAULT_EMULATOR_PORT;
+
   private constructor(config: AbrovaTraceConfig) {
     this.config = this.normalizeConfig(config);
     this.sessionId = this.generateSessionId();
@@ -95,10 +101,30 @@ export class AbrovaTrace {
       return AbrovaTrace.instance;
     }
 
+    // Demo keys are for the local emulator only: refuse them here, before any request.
+    if (isDemoKey(config?.apiKey) && !AbrovaTrace.emulatorUrl) {
+      throw new Error(DEMO_KEY_WITHOUT_EMULATOR);
+    }
+
     AbrovaTrace.instance = new AbrovaTrace(config);
     AbrovaTrace.instance.setup();
 
     return AbrovaTrace.instance;
+  }
+
+  /**
+   * Send everything to the local Abrova Emulator instead of Abrova Trace, for development and tests.
+   * Call it before init(), e.g. only in development builds. Plain http and demo keys (ab_demo_…)
+   * are allowed only in this mode.
+   *
+   * @param host e.g. '127.0.0.1', 'localhost' or a LAN IP (a leading 'http://' is ignored)
+   * @param port the emulator's Trace port, 9504 by default
+   */
+  static useEmulator(host: string, port: number = DEFAULT_EMULATOR_PORT): void {
+    if (AbrovaTrace.instance) {
+      throw new Error('useEmulator must be called before any other call');
+    }
+    AbrovaTrace.emulatorUrl = emulatorBaseUrl(host, port);
   }
 
   /**
@@ -113,6 +139,13 @@ export class AbrovaTrace {
    */
   private setup(): void {
     if (this.isInitialized) return;
+
+    if (AbrovaTrace.emulatorUrl) {
+      console.warn(`[AbrovaTrace] Using the local Abrova Emulator at ${AbrovaTrace.emulatorUrl} (development only).`);
+    }
+    // Stored crash markers and unsent sessions are kept apart per target, so nothing saved
+    // while using the emulator is ever sent to Abrova Trace, and the other way round.
+    CrashDetector.setStorageScope(AbrovaTrace.emulatorUrl ? 'emulator' : '');
 
     if (this.config.debug) {
       console.log('[AbrovaTrace] Initializing SDK...', {
@@ -206,6 +239,7 @@ export class AbrovaTrace {
         platform: getPlatformString(),
         environment: this.config.environment,
         release: this.config.release,
+        storageScope: AbrovaTrace.emulatorUrl ? 'emulator' : undefined,
         userId: () => this.userId,
         timeoutMs: this.config.timeout * 1000,
         debug: this.config.debug,
@@ -1124,7 +1158,7 @@ export class AbrovaTrace {
       beforeSend: config.beforeSend,
       ignoreErrors: config.ignoreErrors || [],
       ignoreUrls: config.ignoreUrls || [],
-      apiUrl: config.apiUrl || ABROVATRACE_API_URL,
+      apiUrl: AbrovaTrace.emulatorUrl || config.apiUrl || ABROVATRACE_API_URL,
       networkBreadcrumbs: config.networkBreadcrumbs ?? true,
       failedRequestDetails: config.failedRequestDetails ?? false,
       maxBodyLength: config.maxBodyLength && config.maxBodyLength > 0 ? Math.floor(config.maxBodyLength) : 2048,
@@ -1136,6 +1170,7 @@ export class AbrovaTrace {
 // Export convenience methods
 export const init = AbrovaTrace.init.bind(AbrovaTrace);
 export const getInstance = AbrovaTrace.getInstance.bind(AbrovaTrace);
+export const useEmulator = AbrovaTrace.useEmulator.bind(AbrovaTrace);
 
 /** Base64 of an image given as a Blob or bytes. */
 async function toBase64(data: Blob | Uint8Array): Promise<string> {

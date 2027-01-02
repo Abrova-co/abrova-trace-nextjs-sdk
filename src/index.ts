@@ -1,5 +1,5 @@
 // Main SDK
-export { AbrovaTrace, init, getInstance } from './AbrovaTrace';
+export { AbrovaTrace, init, getInstance, useEmulator } from './AbrovaTrace';
 
 // Models
 export * from './models';

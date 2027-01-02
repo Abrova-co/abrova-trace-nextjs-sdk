@@ -35,6 +35,8 @@ export interface ReleaseHealthOptions {
   platform: string;
   environment: string;
   release: string;
+  /** Keeps the stored session and unsent reports apart (e.g. 'emulator'), so they never go to another server. */
+  storageScope?: string;
   /** The user id the app set through the SDK, read at report time. */
   userId: () => string | undefined;
   timeoutMs?: number;
@@ -193,6 +195,9 @@ export class ReleaseHealth {
   private pendingOk: CurrentSession | null = null;
   private channel: ChannelLike | null = null;
   private readonly listeners: Array<[Pick<EventTarget, 'removeEventListener'>, string, EventListener]> = [];
+  private readonly queueKey: string;
+  private readonly sessionKey: string;
+  private readonly channelName: string;
 
   constructor(private readonly options: ReleaseHealthOptions) {
     const g: any = typeof window !== 'undefined' ? window : undefined;
@@ -200,6 +205,10 @@ export class ReleaseHealth {
     this.session = new SafeStore(options.sessionStorage ?? (() => g?.sessionStorage));
     this.clock = options.clock ?? Date.now;
     this.hiddenTimeoutMs = options.hiddenTimeoutMs ?? 30 * 60 * 1000;
+    const scope = options.storageScope ? `_${options.storageScope}` : '';
+    this.queueKey = QUEUE_KEY + scope;
+    this.sessionKey = SESSION_KEY + scope;
+    this.channelName = CHANNEL_NAME + scope;
   }
 
   /** The current session's id, or undefined before start(). */
@@ -375,7 +384,7 @@ export class ReleaseHealth {
       this.channel = o.channel
         ? o.channel()
         : typeof BroadcastChannel !== 'undefined'
-          ? (new BroadcastChannel(CHANNEL_NAME) as unknown as ChannelLike)
+          ? (new BroadcastChannel(this.channelName) as unknown as ChannelLike)
           : null;
     } catch {
       this.channel = null;
@@ -495,7 +504,7 @@ export class ReleaseHealth {
 
   private readSession(): CurrentSession | null {
     try {
-      const raw = this.session.read(SESSION_KEY);
+      const raw = this.session.read(this.sessionKey);
       if (!raw) return null;
       const s = JSON.parse(raw);
       if (!s || typeof s.sid !== 'string' || !ID.test(s.sid) || typeof s.started !== 'string') return null;
@@ -515,12 +524,12 @@ export class ReleaseHealth {
   }
 
   private saveSession(): void {
-    if (this.current) this.session.write(SESSION_KEY, JSON.stringify(this.current));
+    if (this.current) this.session.write(this.sessionKey, JSON.stringify(this.current));
   }
 
   private readQueue(): SessionReport[] {
     try {
-      const raw = this.local.read(QUEUE_KEY);
+      const raw = this.local.read(this.queueKey);
       const list = raw ? JSON.parse(raw) : [];
       return Array.isArray(list)
         ? list.filter((r) => r && typeof r.sid === 'string' && typeof r.did === 'string' && (r.status === 'ok' || r.status === 'crashed'))
@@ -531,7 +540,7 @@ export class ReleaseHealth {
   }
 
   private writeQueue(queue: SessionReport[]): void {
-    this.local.write(QUEUE_KEY, JSON.stringify(queue));
+    this.local.write(this.queueKey, JSON.stringify(queue));
   }
 
   private fetchFn(): typeof fetch {

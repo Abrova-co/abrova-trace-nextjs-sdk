@@ -102,7 +102,7 @@ export function getPlatformInfo(): PlatformInfo {
 
 const SDK_NAME = 'abrova-trace-nextjs';
 /** Must equal `version` in package.json (a test checks it). */
-export const SDK_VERSION = '0.4.0';
+export const SDK_VERSION = '0.4.1';
 
 /**
  * SDK identity for the request body. Browsers forbid setting `User-Agent`

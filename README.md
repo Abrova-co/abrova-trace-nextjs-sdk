@@ -215,6 +215,31 @@ Options for `AbrovaTrace.init()`:
 
 For readable stack traces, set `productionBrowserSourceMaps: true` in `next.config.js` and upload the generated `.map` files with `@abrova-trace/cli`.
 
+## Local development with the Abrova Emulator
+
+Build and test against the Abrova Emulator on your own computer instead of the real service:
+
+```sh
+npx @abrova/emulator start
+```
+
+Call `useEmulator` before `init()`, in development only, and use a demo key (`ab_demo_<anything>`):
+
+```ts
+import { AbrovaTrace } from '@abrova-trace/nextjs-sdk';
+
+if (process.env.NODE_ENV === 'development') {
+  AbrovaTrace.useEmulator('127.0.0.1', 9504);
+}
+AbrovaTrace.init({ apiKey: process.env.NODE_ENV === 'development' ? 'ab_demo_myapp' : 'ab_live_your_api_key' });
+```
+
+Errors, messages, logs, bug reports, sessions and performance data then go to `http://127.0.0.1:9504` and show in
+the Emulator UI (http://127.0.0.1:9500). Demo keys work only with the emulator: `init()` throws for a demo key when
+`useEmulator` was not called, and `useEmulator` throws when called after `init()`. The browser and the server each
+need their own call. Sessions and crash markers saved in the browser while using the emulator are kept apart and are
+never sent to the real service.
+
 ## License
 
 MIT, see LICENSE

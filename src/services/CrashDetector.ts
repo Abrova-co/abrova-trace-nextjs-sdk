@@ -7,8 +7,21 @@ import { sanitizeUrl } from '../network/redaction';
  * Uses localStorage to track session state
  */
 export class CrashDetector {
-  private static readonly CRASH_MARKER_KEY = 'abrova_trace_crash_marker';
-  private static readonly HEARTBEAT_KEY = 'abrova_trace_heartbeat';
+  private static storageScope = '';
+  private static get CRASH_MARKER_KEY(): string {
+    return 'abrova_trace_crash_marker' + this.storageScope;
+  }
+  private static get HEARTBEAT_KEY(): string {
+    return 'abrova_trace_heartbeat' + this.storageScope;
+  }
+
+  /**
+   * Keeps the stored marker apart per target (e.g. 'emulator'), so a crash seen while using the
+   * local emulator is never reported to Abrova Trace, and the other way round.
+   */
+  static setStorageScope(scope: string): void {
+    this.storageScope = scope ? `_${scope}` : '';
+  }
   private static readonly HEARTBEAT_INTERVAL = 5000; // 5 seconds
   private static heartbeatTimer?: NodeJS.Timeout;
   private static isEnabled = false;
